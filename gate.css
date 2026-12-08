@@ -38,6 +38,7 @@
 #gate input {
   font: inherit; color: var(--g-ink); background: transparent; border: 1px solid var(--g-line); border-radius: 12px;
   padding: 10px 12px; outline: none;
+  font-size: max(16px, 1rem);  /* under 16px, iPhone zooms the page in on focus and leaves the app zoomed */
 }
 #gate input:focus { border-color: #3a74f5; box-shadow: 0 0 0 3px rgba(58, 116, 245, .18); }
 #gate .big {

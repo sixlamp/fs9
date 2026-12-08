@@ -93,6 +93,13 @@ if (typeof module !== "undefined") module.exports = { b64d, normId, openBox, use
   function mount(app) {
     window.MIRACLE_GATE = { name: AUTH.name, until: AUTH.until, logout };
     gate.remove();
+    // a zoom left from typing in the form (iPhone) would make the app overflow the screen: back to the page's width
+    const vp = document.querySelector('meta[name="viewport"]');
+    if (vp) {
+      const was = vp.content;
+      vp.content = was + ", maximum-scale=1";
+      setTimeout(() => { vp.content = was; }, 400);
+    }
     const st = document.createElement("style");
     st.textContent = app.css;
     document.head.appendChild(st);
