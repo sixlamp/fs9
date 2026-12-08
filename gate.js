@@ -2,6 +2,8 @@
 /* ฮวงจุ้ยยุค 9, the locked copy: the login page. lock/publish.cjs writes index.html with window.LOCKED = {kid, ub, app}
    and the app sealed in app.enc ({js, css}: Vite's bundle). A name + e-mail opens one box in users.json; the box holds
    the content key; the key opens app.enc; the app then runs in #root as it does in the plain build.
+   A box of someone with role "admin" also holds ka, the key of admin.enc (the admin part, LOCKED.adm): the app is
+   told through window.MIRACLE_GATE.admin and shows its ผู้ดูแล page, which opens admin.enc only when it is used.
    The login is remembered on this device (the user's choice): the next visit opens the app by itself, offline too.
    Taken from บันทึกหน้าจอ (D:\xProjects\Screen\gate.js, the PURE block), without the one-device rule. */
 
@@ -21,7 +23,7 @@ async function userKey(name, email, salt, iter) {
   return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: iter, hash: "SHA-256" }, base,
                                  { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
 }
-// what this name and e-mail open in users.json: {k, until}, or null. The boxes carry no name: each is tried.
+// what this name and e-mail open in users.json: {k, until} ({k, until, ka} for an admin), or null. The boxes carry no name: each is tried.
 async function unlock(users, name, email) {
   const key = await userKey(name, email, b64d(users.salt), users.iter);
   for (const box of users.entries || []) {
@@ -79,7 +81,8 @@ if (typeof module !== "undefined") module.exports = { b64d, normId, openBox, use
       if (!a.k || a.kid !== LOCKED.kid || a.ub !== LOCKED.ub) {  // the list or the key changed: still on it?
         const box = await unlock(users || await fetchUsers(), a.name, a.email);
         if (!box) { forget(a); return "revoked"; }
-        a = { name: normId(a.name), email: normId(a.email), k: box.k, until: box.until, kid: LOCKED.kid, ub: LOCKED.ub };
+        a = { name: normId(a.name), email: normId(a.email), k: box.k, ka: box.ka || null, until: box.until,
+              kid: LOCKED.kid, ub: LOCKED.ub };
       }
       if (expired(a.until, dayOf(new Date()))) { AUTH = a; forget(a); return "expired"; }
       const app = await fetchApp(await contentKey(a.k));
@@ -91,7 +94,8 @@ if (typeof module !== "undefined") module.exports = { b64d, normId, openBox, use
   }
   // the app takes over: its style, then its module script (from a blob: it imports nothing else)
   function mount(app) {
-    window.MIRACLE_GATE = { name: AUTH.name, until: AUTH.until, logout };
+    window.MIRACLE_GATE = { name: AUTH.name, until: AUTH.until, logout,
+                            admin: AUTH.ka && LOCKED.adm ? { load: loadAdmin } : null };
     gate.remove();
     // a zoom left from typing in the form (iPhone) would make the app overflow the screen: back to the page's width
     const vp = document.querySelector('meta[name="viewport"]');
@@ -107,6 +111,22 @@ if (typeof module !== "undefined") module.exports = { b64d, normId, openBox, use
     s.type = "module";
     s.src = URL.createObjectURL(new Blob([app.js], { type: "text/javascript" }));
     document.body.appendChild(s);
+  }
+  // the admin part, the first time the app asks for it: its style, then its module ({mount})
+  let adminP = null;
+  function loadAdmin() {
+    if (!adminP) adminP = (async () => {
+      const r = await fetch("/fs9/" + LOCKED.adm);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const a = JSON.parse(new TextDecoder().decode(await openBox(await contentKey(AUTH.ka), new Uint8Array(await r.arrayBuffer()))));
+      if (a.css) {
+        const st = document.createElement("style");
+        st.textContent = a.css;
+        document.head.appendChild(st);
+      }
+      return import(URL.createObjectURL(new Blob([a.js], { type: "text/javascript" })));
+    })().catch(e => { adminP = null; throw e; });  // offline the first time: it may be tried again
+    return adminP;
   }
   // this device no longer opens the app by itself; the name and e-mail stay only to fill in the form
   function forget(a) {
