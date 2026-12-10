@@ -4,6 +4,8 @@
    the content key; the key opens app.enc; the app then runs in #root as it does in the plain build.
    A box of someone with role "admin" also holds ka, the key of admin.enc (the admin part, LOCKED.adm): the app is
    told through window.MIRACLE_GATE.admin and shows its ผู้ดูแล page, which opens admin.enc only when it is used.
+   A box of a name in the publisher's tech list (nabo) also holds kt, the key of tech.enc (LOCKED.tech: the #tech page,
+   its module and its people): window.MIRACLE_GATE.tech, opened the same way.
    The login is remembered on this device (the user's choice): the next visit opens the app by itself, offline too.
    Taken from บันทึกหน้าจอ (D:\xProjects\Screen\gate.js, the PURE block), without the one-device rule. */
 
@@ -81,7 +83,7 @@ if (typeof module !== "undefined") module.exports = { b64d, normId, openBox, use
       if (!a.k || a.kid !== LOCKED.kid || a.ub !== LOCKED.ub) {  // the list or the key changed: still on it?
         const box = await unlock(users || await fetchUsers(), a.name, a.email);
         if (!box) { forget(a); return "revoked"; }
-        a = { name: normId(a.name), email: normId(a.email), k: box.k, ka: box.ka || null, until: box.until,
+        a = { name: normId(a.name), email: normId(a.email), k: box.k, ka: box.ka || null, kt: box.kt || null, until: box.until,
               kid: LOCKED.kid, ub: LOCKED.ub };
       }
       if (expired(a.until, dayOf(new Date()))) { AUTH = a; forget(a); return "expired"; }
@@ -95,7 +97,8 @@ if (typeof module !== "undefined") module.exports = { b64d, normId, openBox, use
   // the app takes over: its style, then its module script (from a blob: it imports nothing else)
   function mount(app) {
     window.MIRACLE_GATE = { name: AUTH.name, until: AUTH.until, logout,
-                            admin: AUTH.ka && LOCKED.adm ? { load: loadAdmin } : null };
+                            admin: AUTH.ka && LOCKED.adm ? { load: loadAdmin } : null,
+                            tech: AUTH.kt && LOCKED.tech ? { load: loadTech } : null };
     gate.remove();
     // a zoom left from typing in the form (iPhone) would make the app overflow the screen: back to the page's width
     const vp = document.querySelector('meta[name="viewport"]');
@@ -127,6 +130,23 @@ if (typeof module !== "undefined") module.exports = { b64d, normId, openBox, use
       return import(URL.createObjectURL(new Blob([a.js], { type: "text/javascript" })));
     })().catch(e => { adminP = null; throw e; });  // offline the first time: it may be tried again
     return adminP;
+  }
+  // the tech page, the same way: {js, css, people}; the module is given its people when it is mounted
+  let techP = null;
+  function loadTech() {
+    if (!techP) techP = (async () => {
+      const r = await fetch("/fs9/" + LOCKED.tech);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const t = JSON.parse(new TextDecoder().decode(await openBox(await contentKey(AUTH.kt), new Uint8Array(await r.arrayBuffer()))));
+      if (t.css) {
+        const st = document.createElement("style");
+        st.textContent = t.css;
+        document.head.appendChild(st);
+      }
+      const m = await import(URL.createObjectURL(new Blob([t.js], { type: "text/javascript" })));
+      return { mount: (el, ctx) => m.mount(el, { ...ctx, people: t.people }) };
+    })().catch(e => { techP = null; throw e; });
+    return techP;
   }
   // this device no longer opens the app by itself; the name and e-mail stay only to fill in the form
   function forget(a) {
